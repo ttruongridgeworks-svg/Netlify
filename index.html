@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Camera Multi-Upload</title>
+     <link rel="manifest" href="manifest.json">  <!-- Thêm -->
+</head>
+<body>
+    <h1>Camera Multi-Upload</h1>
+    <button id="takePhoto">写真を撮る (Take a photo)</button>
+    <button id="chooseFile">写真を選択 (Select multiple photos)</button>
+    
+    <button id="submitButton" style="background: blue; color: white;">Submit All to AI</button>
+    
+    <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none">
+    <input type="file" id="fileInput" accept="image/*" multiple style="display:none">
+    
+    <div id="previewContainer" style="margin-top: 10px; display: flex; flex-wrap: wrap; gap: 10px;"></div>
+    <div id="resultDisplay" style="font-weight:bold; margin-top: 10px;"></div>
+
+    <script>
+        if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js');
+    }
+        const previewContainer = document.getElementById('previewContainer');
+        const cameraInput = document.getElementById('cameraInput');
+        const fileInput = document.getElementById('fileInput');
+        const submitBtn = document.getElementById('submitButton');
+        const resultDisplay = document.getElementById('resultDisplay');
+
+        // An array to hold all the selected files
+        let allSelectedFiles = []; 
+
+        document.getElementById('takePhoto').addEventListener('click', () => cameraInput.click());
+        document.getElementById('chooseFile').addEventListener('click', () => fileInput.click());
+
+        [cameraInput, fileInput].forEach(input => {
+            input.addEventListener('change', e => {
+                const files = Array.from(e.target.files);
+                if (files.length === 0) return;
+
+               
+                allSelectedFiles = allSelectedFiles.concat(files);
+                renderPreviews();
+            });
+        });
+
+        
+        function renderPreviews() {
+            previewContainer.innerHTML = ''; 
+            allSelectedFiles.forEach((file, index) => {
+                const reader = new FileReader();
+                reader.onload = evt => {
+                    const img = document.createElement('img');
+                    img.src = evt.target.result;
+                    img.style.width = "100px";
+                    img.style.height = "100px";
+                    img.style.objectFit = "cover";
+                    img.style.borderRadius = "8px";
+                    previewContainer.appendChild(img);
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        
+     //--- Upload each image to the server ---
+        submitBtn.addEventListener('click', async () => {
+            if (allSelectedFiles.length === 0) {
+                alert("Please select or take at least one photo!");
+                return;
+            }
+
+            const API_URL = "https://trypanosomic-cleverly-aditya.ngrok-free.dev/predict"; 
+            submitBtn.disabled = true;
+            resultDisplay.style.color = "blue";
+            resultDisplay.innerText = "Processing...";
+
+            let finalResults = []; 
+            for (let i = 0; i < allSelectedFiles.length; i++) {
+                const formData = new FormData();
+                formData.append('file', allSelectedFiles[i]);
+
+                try {
+                    const response = await fetch(API_URL, {
+                        method: 'POST',
+                        body: formData,
+                        headers: { "ngrok-skip-browser-warning": "true" }
+                    });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        // Get the label returned from the backend (e.g., "Sample A")
+                        finalResults.push(`Image ${i+1}: ${data.prediction} (${(data.confidence * 100).toFixed(1)}%)`);
+                    }
+                } catch (error) {
+                    console.error("Image upload error:", error);
+                }
+            }
+
+            // Display all AI results on the screen.
+            resultDisplay.style.color = "green";
+            resultDisplay.innerHTML = "<b>AI RESULTS:</b><br>" + finalResults.join("<br>");
+            
+            allSelectedFiles = []; // Delete old photo list
+            submitBtn.disabled = false;
+        });
+    </script>
+</body>
+</html>
